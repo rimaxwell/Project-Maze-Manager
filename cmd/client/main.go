@@ -36,6 +36,10 @@ type MoveResponse struct {
 	PlayerX        int    `json:"player_x"`
 	PlayerY        int    `json:"player_y"`
 	HasReachedExit bool   `json:"has_reached_exit"`
+	WallUp         bool   `json:"wall_up"`
+	WallRight      bool   `json:"wall_right"`
+	WallDown       bool   `json:"wall_down"`
+	WallLeft       bool   `json:"wall_left"`
 }
 
 // API Client
@@ -179,6 +183,7 @@ func main() {
 	visitedCells := make(map[[2]int]bool)
 	solutionPath := make(map[[2]int]bool)
 	deadEnds := make(map[[2]int]bool)
+	immediateDeadEnds := make(map[[2]int]bool) // Track the immediate dead-end cell (turn-back point)
 	pathStack := [][2]int{} // Stack to track the current path for backtracking
 
 	currentX := mazeResp.StartX
@@ -230,6 +235,22 @@ func main() {
 				// Mark this cell as a passage (we reached it)
 				discoveredMaze[currentY][currentX] = 1
 
+				// Record walls around us from server response (360-degree scan)
+				// Each direction: 0=up, 1=right, 2=down, 3=left
+				wallInfo := []bool{moveResp.WallUp, moveResp.WallRight, moveResp.WallDown, moveResp.WallLeft}
+				for wallDir := 0; wallDir < 4; wallDir++ {
+					if wallInfo[wallDir] {
+						vec := directionVectors[wallDir]
+						wallX := currentX + vec[0]
+						wallY := currentY + vec[1]
+						if wallX >= 0 && wallX < mazeResp.Width && wallY >= 0 && wallY < mazeResp.Height {
+							if discoveredMaze[wallY][wallX] != 1 { // Don't overwrite known passages
+								discoveredMaze[wallY][wallX] = 2
+							}
+						}
+					}
+				}
+
 				// Track visited cells and solution path
 				if !visitedCells[newPos] {
 					// New cell visited - part of the solution (for now)
@@ -239,6 +260,9 @@ func main() {
 					lastValidPosition = newPos
 				} else {
 					// We hit a cell we've already visited - this is a dead-end branch
+					// Mark the cell we came from (the turn-back point) as immediate dead-end
+					immediateDeadEnds[lastValidPosition] = true
+					
 					// Mark all cells in the current branch from last visited to here as dead-ends
 					for len(pathStack) > 0 {
 						stackTop := pathStack[len(pathStack)-1]
@@ -267,20 +291,27 @@ func main() {
 					fmt.Printf("Solution path length: %d steps\n", len(solutionPath))
 					fmt.Printf("Dead ends explored: %d cells\n", len(deadEnds))
 
-					fmt.Println("\n=== SOLVED MAZE (discovered layout) ===\n")
-					printDiscoveredMaze(discoveredMaze, mazeResp.Width, mazeResp.Height, currentX, currentY, startX, startY, discoveredExit, solutionPath, deadEnds)
+				fmt.Println("\n=== SOLVED MAZE (discovered layout) ===\n")
+				printDiscoveredMaze(discoveredMaze, mazeResp.Width, mazeResp.Height, currentX, currentY, startX, startY, discoveredExit, solutionPath, deadEnds, immediateDeadEnds)
 					return
 				}
 
 				break
 			} else {
-				// Record wall in the direction we tried to move
-				vec := directionVectors[tryDir]
-				wallX := lastValidPosition[0] + vec[0]
-				wallY := lastValidPosition[1] + vec[1]
-				if wallX >= 0 && wallX < mazeResp.Width && wallY >= 0 && wallY < mazeResp.Height {
-					if discoveredMaze[wallY][wallX] != 1 { // Don't overwrite known passages
-						discoveredMaze[wallY][wallX] = 2
+				// Move failed - but we still get wall info from current position
+				if moveResp != nil {
+					wallInfo := []bool{moveResp.WallUp, moveResp.WallRight, moveResp.WallDown, moveResp.WallLeft}
+					for wallDir := 0; wallDir < 4; wallDir++ {
+						if wallInfo[wallDir] {
+							vec := directionVectors[wallDir]
+							wallX := currentX + vec[0]
+							wallY := currentY + vec[1]
+							if wallX >= 0 && wallX < mazeResp.Width && wallY >= 0 && wallY < mazeResp.Height {
+								if discoveredMaze[wallY][wallX] != 1 { // Don't overwrite known passages
+									discoveredMaze[wallY][wallX] = 2
+								}
+							}
+						}
 					}
 				}
 			}
@@ -298,11 +329,11 @@ func main() {
 	}
 
 	fmt.Println("\n=== FINAL DISCOVERED MAZE ===\n")
-	printDiscoveredMaze(discoveredMaze, mazeResp.Width, mazeResp.Height, currentX, currentY, startX, startY, discoveredExit, solutionPath, deadEnds)
+	printDiscoveredMaze(discoveredMaze, mazeResp.Width, mazeResp.Height, currentX, currentY, startX, startY, discoveredExit, solutionPath, deadEnds, immediateDeadEnds)
 }
 
 // printDiscoveredMaze prints the maze with only discovered layout (walls found and passages explored)
-func printDiscoveredMaze(maze [][]int, width, height, playerX, playerY, startX, startY int, discoveredExit [2]int, solutionPath map[[2]int]bool, deadEnds map[[2]int]bool) {
+func printDiscoveredMaze(maze [][]int, width, height, playerX, playerY, startX, startY int, discoveredExit [2]int, solutionPath map[[2]int]bool, deadEnds map[[2]int]bool, immediateDeadEnds map[[2]int]bool) {
 	for y := 0; y < height; y++ {
 		for x := 0; x < width; x++ {
 			// Check markers first (highest priority)
@@ -312,12 +343,15 @@ func printDiscoveredMaze(maze [][]int, width, height, playerX, playerY, startX, 
 				fmt.Print("S ")
 			} else if discoveredExit[0] != -1 && x == discoveredExit[0] && y == discoveredExit[1] {
 				fmt.Print("E ")
+			} else if immediateDeadEnds[[2]int{x, y}] {
+				// Immediate dead-end (turn-back point) - lowercase x
+				fmt.Print("x ")
 			} else if solutionPath[[2]int{x, y}] {
 				// Part of solution path
 				fmt.Print("✓ ")
 			} else if deadEnds[[2]int{x, y}] {
-				// Dead end that was explored
-				fmt.Print("× ")
+				// Dead end that was explored - asterisk
+				fmt.Print("* ")
 			} else if maze[y][x] == 2 {
 				// Discovered wall
 				fmt.Print("█ ")

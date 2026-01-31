@@ -52,6 +52,10 @@ type MoveResponse struct {
 	PlayerX        int    `json:"player_x"`
 	PlayerY        int    `json:"player_y"`
 	HasReachedExit bool   `json:"has_reached_exit"`
+	WallUp         bool   `json:"wall_up"`
+	WallRight      bool   `json:"wall_right"`
+	WallDown       bool   `json:"wall_down"`
+	WallLeft       bool   `json:"wall_left"`
 }
 
 // HTTP Handlers
@@ -145,6 +149,10 @@ func (ms *MazeServer) move(w http.ResponseWriter, r *http.Request) {
 		PlayerX:        result.NewX,
 		PlayerY:        result.NewY,
 		HasReachedExit: result.HasReachedExit,
+		WallUp:         result.WallUp,
+		WallRight:      result.WallRight,
+		WallDown:       result.WallDown,
+		WallLeft:       result.WallLeft,
 	})
 }
 

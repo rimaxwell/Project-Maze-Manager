@@ -122,11 +122,15 @@ const (
 
 // MoveResponse represents the response to a move command
 type MoveResponse struct {
-	Success       bool
-	NewX          int
-	NewY          int
-	Message       string
+	Success        bool
+	NewX           int
+	NewY           int
+	Message        string
 	HasReachedExit bool
+	WallUp         bool
+	WallRight      bool
+	WallDown       bool
+	WallLeft       bool
 }
 
 // Move attempts to move the player in the specified direction
@@ -153,21 +157,33 @@ func (mm *MazeManager) Move(direction MoveDirection) MoveResponse {
 
 	// Check bounds
 	if newX < 0 || newX >= mm.width || newY < 0 || newY >= mm.height {
+		// Get walls around current position
+		wallUp, wallRight, wallDown, wallLeft := mm.GetWallsAroundPosition(mm.playerX, mm.playerY)
 		return MoveResponse{
-			Success: false,
-			NewX:    mm.playerX,
-			NewY:    mm.playerY,
-			Message: "Cannot move outside maze bounds",
+			Success:   false,
+			NewX:      mm.playerX,
+			NewY:      mm.playerY,
+			Message:   "Cannot move outside maze bounds",
+			WallUp:    wallUp,
+			WallRight: wallRight,
+			WallDown:  wallDown,
+			WallLeft:  wallLeft,
 		}
 	}
 
 	// Check if it's a passage (not a wall)
 	if mm.maze[newY][newX] == 0 {
+		// Get walls around current position
+		wallUp, wallRight, wallDown, wallLeft := mm.GetWallsAroundPosition(mm.playerX, mm.playerY)
 		return MoveResponse{
-			Success: false,
-			NewX:    mm.playerX,
-			NewY:    mm.playerY,
-			Message: "Cannot move into a wall",
+			Success:   false,
+			NewX:      mm.playerX,
+			NewY:      mm.playerY,
+			Message:   "Cannot move into a wall",
+			WallUp:    wallUp,
+			WallRight: wallRight,
+			WallDown:  wallDown,
+			WallLeft:  wallLeft,
 		}
 	}
 
@@ -180,12 +196,19 @@ func (mm *MazeManager) Move(direction MoveDirection) MoveResponse {
 		mm.hasReachedExit = true
 	}
 
+	// Get walls around new position
+	wallUp, wallRight, wallDown, wallLeft := mm.GetWallsAroundPosition(mm.playerX, mm.playerY)
+
 	return MoveResponse{
 		Success:        true,
 		NewX:           mm.playerX,
 		NewY:           mm.playerY,
 		Message:        fmt.Sprintf("Moved %s to (%d, %d)", direction, mm.playerX, mm.playerY),
 		HasReachedExit: mm.hasReachedExit,
+		WallUp:         wallUp,
+		WallRight:      wallRight,
+		WallDown:       wallDown,
+		WallLeft:       wallLeft,
 	}
 }
 
@@ -197,6 +220,35 @@ func (mm *MazeManager) GetMaze() Maze {
 // GetPlayerPosition returns the current player position
 func (mm *MazeManager) GetPlayerPosition() (int, int) {
 	return mm.playerX, mm.playerY
+}
+
+// GetWallsAroundPosition returns which walls exist in all 4 directions from a position
+func (mm *MazeManager) GetWallsAroundPosition(x, y int) (up, right, down, left bool) {
+	// Check up
+	if y-1 < 0 {
+		up = true
+	} else if mm.maze[y-1][x] == 0 {
+		up = true
+	}
+	// Check right
+	if x+1 >= mm.width {
+		right = true
+	} else if mm.maze[y][x+1] == 0 {
+		right = true
+	}
+	// Check down
+	if y+1 >= mm.height {
+		down = true
+	} else if mm.maze[y+1][x] == 0 {
+		down = true
+	}
+	// Check left
+	if x-1 < 0 {
+		left = true
+	} else if mm.maze[y][x-1] == 0 {
+		left = true
+	}
+	return
 }
 
 // GetDimensions returns the maze dimensions
